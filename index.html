@@ -2,368 +2,803 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NTU FGO Optimizer</title>
-    <!-- 引入 Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- 引入 React 和 ReactDOM -->
     <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
-    <!-- 引入 Babel 用于在浏览器中编译 JSX -->
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-    <!-- 引入 Lucide 图标库 -->
     <script src="https://unpkg.com/lucide@latest"></script>
-    
     <style>
-        body { background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-        /* 隐藏数字输入框自带的上下箭头（让界面更高级） */
-        input[type="number"]::-webkit-inner-spin-button, 
-        input[type="number"]::-webkit-outer-spin-button { 
-            -webkit-appearance: none; 
-            margin: 0; 
+        :root {
+            color-scheme: light;
         }
-        input[type="number"] { -moz-appearance: textfield; }
+
+        body {
+            min-height: 100vh;
+            background:
+                linear-gradient(135deg, rgba(239, 68, 68, 0.08), transparent 30%),
+                linear-gradient(315deg, rgba(20, 184, 166, 0.10), transparent 28%),
+                #f8fafc;
+            font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+
+        input[type="number"] {
+            -moz-appearance: textfield;
+        }
+
+        .field {
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            background: #fff;
+            color: #0f172a;
+            font-size: 14px;
+            line-height: 20px;
+            min-height: 40px;
+            padding: 8px 10px;
+            outline: none;
+            transition: border-color 160ms ease, box-shadow 160ms ease;
+        }
+
+        .field:focus {
+            border-color: #ef4444;
+            box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.16);
+        }
+
+        .icon {
+            width: 16px;
+            height: 16px;
+            stroke-width: 2.25;
+        }
     </style>
 </head>
 <body>
     <div id="root"></div>
 
     <script type="text/babel">
-        const { useState, useEffect, useMemo } = React;
+        const { useEffect, useMemo, useRef, useState } = React;
 
-        const GRADE_POINTS = { 'A+': 5.0, 'A': 5.0, 'A-': 4.5, 'B+': 4.0, 'B': 3.5, 'B-': 3.0, 'C+': 2.5, 'C': 2.0, 'D+': 1.5, 'D': 1.0, 'F': 0.0 };
+        const STORAGE_KEY = "ntu-fgo-optimizer-v2";
+        const COURSE_TYPES = {
+            Major: { label: "Major", pool: "A", badge: "bg-red-50 text-red-700 border-red-100" },
+            ICC: { label: "ICC", pool: "A", badge: "bg-indigo-50 text-indigo-700 border-indigo-100" },
+            MPE: { label: "MPE", pool: "A", badge: "bg-sky-50 text-sky-700 border-sky-100" },
+            BDE: { label: "BDE", pool: "B", badge: "bg-teal-50 text-teal-700 border-teal-100" },
+        };
+        const GRADE_POINTS = {
+            "A+": 5.0,
+            "A": 5.0,
+            "A-": 4.5,
+            "B+": 4.0,
+            "B": 3.5,
+            "B-": 3.0,
+            "C+": 2.5,
+            "C": 2.0,
+            "D+": 1.5,
+            "D": 1.0,
+            "F": 0.0,
+        };
+        const EMPTY_DRAFT = { code: "", type: "Major", au: 3, grade: "A" };
 
-        function App() {
-            // 状态管理
-            const [semesters, setSemesters] = useState(() => {
-                const saved = localStorage.getItem('ntu-fgo-semesters');
-                if (saved) return JSON.parse(saved);
-                return [{ id: Date.now(), name: 'Year 1 Sem 1', isExcluded: false, courses: [] }];
-            });
-            const [poolAQuota, setPoolAQuota] = useState(() => parseInt(localStorage.getItem('ntu-fgo-poolA')) || 12);
-            const [poolBQuota, setPoolBQuota] = useState(() => parseInt(localStorage.getItem('ntu-fgo-poolB')) || 12);
+        const sampleData = {
+            poolAQuota: 12,
+            poolBQuota: 12,
+            semesters: [
+                {
+                    id: 1101,
+                    name: "Year 1 Sem 1",
+                    isExcluded: false,
+                    courses: [
+                        { id: 110101, code: "SC1003", type: "Major", au: 3, grade: "B" },
+                        { id: 110102, code: "CC0001", type: "ICC", au: 2, grade: "A-" },
+                        { id: 110103, code: "BU8201", type: "BDE", au: 3, grade: "C+" },
+                    ],
+                },
+                {
+                    id: 1102,
+                    name: "Year 1 Sem 2",
+                    isExcluded: false,
+                    courses: [
+                        { id: 110201, code: "MH1812", type: "Major", au: 3, grade: "B+" },
+                        { id: 110202, code: "SC1007", type: "Major", au: 3, grade: "C" },
+                        { id: 110203, code: "HY0001", type: "BDE", au: 1, grade: "B-" },
+                    ],
+                },
+            ],
+        };
 
-            // 新课程输入状态
-            const [newCourse, setNewCourse] = useState({ code: '', type: 'Major', au: 3, grade: 'A' });
+        function Icon({ name, className = "" }) {
+            return <i data-lucide={name} className={`icon ${className}`} aria-hidden="true"></i>;
+        }
 
-            // 本地持久化
-            useEffect(() => {
-                localStorage.setItem('ntu-fgo-semesters', JSON.stringify(semesters));
-            }, [semesters]);
-            useEffect(() => {
-                localStorage.setItem('ntu-fgo-poolA', poolAQuota.toString());
-                localStorage.setItem('ntu-fgo-poolB', poolBQuota.toString());
-            }, [poolAQuota, poolBQuota]);
+        function makeId() {
+            return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+        }
 
-            // 核心算法：计算 CGPA 与 FGO 优化
-            const result = useMemo(() => {
-                let allActiveCourses = [];
-                semesters.forEach(sem => {
-                    if (!sem.isExcluded) {
-                        allActiveCourses = [...allActiveCourses, ...sem.courses];
+        function defaultData() {
+            return {
+                poolAQuota: 12,
+                poolBQuota: 12,
+                semesters: [{ id: makeId(), name: "Year 1 Sem 1", isExcluded: false, courses: [] }],
+            };
+        }
+
+        function normalizeCourse(course) {
+            return {
+                id: course.id || makeId(),
+                code: String(course.code || "").trim().toUpperCase(),
+                type: COURSE_TYPES[course.type] ? course.type : "Major",
+                au: Math.max(1, Number(course.au) || 1),
+                grade: GRADE_POINTS[course.grade] === undefined ? "A" : course.grade,
+            };
+        }
+
+        function normalizeData(input) {
+            const fallback = defaultData();
+            const semesters = Array.isArray(input?.semesters) ? input.semesters : fallback.semesters;
+            return {
+                poolAQuota: Math.max(0, Number(input?.poolAQuota ?? input?.poolA ?? fallback.poolAQuota) || 0),
+                poolBQuota: Math.max(0, Number(input?.poolBQuota ?? input?.poolB ?? fallback.poolBQuota) || 0),
+                semesters: semesters.map((sem, index) => ({
+                    id: sem.id || makeId(),
+                    name: String(sem.name || `Semester ${index + 1}`),
+                    isExcluded: Boolean(sem.isExcluded),
+                    courses: Array.isArray(sem.courses) ? sem.courses.map(normalizeCourse).filter(c => c.code) : [],
+                })),
+            };
+        }
+
+        function loadData() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (!saved) {
+                    const legacySemesters = localStorage.getItem("ntu-fgo-semesters");
+                    if (legacySemesters) {
+                        return normalizeData({
+                            semesters: JSON.parse(legacySemesters),
+                            poolAQuota: localStorage.getItem("ntu-fgo-poolA") || 12,
+                            poolBQuota: localStorage.getItem("ntu-fgo-poolB") || 12,
+                        });
                     }
-                });
-
-                // 计算原始 CGPA
-                let totalAU = 0;
-                let totalPoints = 0;
-                allActiveCourses.forEach(c => {
-                    totalAU += c.au;
-                    totalPoints += GRADE_POINTS[c.grade] * c.au;
-                });
-                const originalCGPA = totalAU === 0 ? 0 : (totalPoints / totalAU);
-
-                // 初始化优化过程状态
-                let optimizedCourses = JSON.parse(JSON.stringify(allActiveCourses)); // 深拷贝
-                let currentCGPA = originalCGPA;
-                let suPoolA = 0; // Major/ICC/MPE
-                let suPoolB = 0; // BDE
-
-                // 贪心算法
-                let canOptimize = true;
-                while (canOptimize) {
-                    canOptimize = false;
-                    
-                    // 找出所有拉低当前 CGPA 且还未被 S/U 的课程，并按分数从低到高排序
-                    let candidates = optimizedCourses
-                        .filter(c => !c.isSU && GRADE_POINTS[c.grade] < currentCGPA)
-                        .sort((a, b) => GRADE_POINTS[a.grade] - GRADE_POINTS[b.grade]);
-
-                    for (let c of candidates) {
-                        let applied = false;
-                        if ((c.type === 'Major' || c.type === 'ICC' || c.type === 'MPE') && (suPoolA + c.au <= poolAQuota)) {
-                            suPoolA += c.au;
-                            applied = true;
-                        } else if (c.type === 'BDE' && (suPoolB + c.au <= poolBQuota)) {
-                            suPoolB += c.au;
-                            applied = true;
-                        }
-
-                        if (applied) {
-                            c.isSU = true;
-                            canOptimize = true; // 成功 S/U 一门课，可能引发新的优化空间，需要重新计算
-                            
-                            // 重新计算当前 CGPA
-                            let optAU = 0, optPts = 0;
-                            optimizedCourses.forEach(oc => {
-                                if (!oc.isSU) {
-                                    optAU += oc.au;
-                                    optPts += GRADE_POINTS[oc.grade] * oc.au;
-                                }
-                            });
-                            currentCGPA = optAU === 0 ? originalCGPA : (optPts / optAU);
-                            break; // 每次只 S/U 成绩最差的一门课，然后重新跑大循环评估
-                        }
-                    }
+                    return defaultData();
                 }
+                return normalizeData(JSON.parse(saved));
+            } catch (error) {
+                console.warn("Unable to load saved FGO data.", error);
+                return defaultData();
+            }
+        }
 
-                return { 
-                    originalCGPA: originalCGPA.toFixed(2), 
-                    maxCGPA: currentCGPA.toFixed(2),
-                    suPoolA, 
-                    suPoolB,
-                    optimizedCoursesMap: optimizedCourses.reduce((acc, c) => ({...acc, [c.id]: c.isSU}), {})
-                };
-            }, [semesters, poolAQuota, poolBQuota]);
+        function formatCgpa(value) {
+            return Number.isFinite(value) ? value.toFixed(2) : "0.00";
+        }
 
-            // 添加课程
-            const handleAddCourse = (semId) => {
-                if (!newCourse.code.trim()) return;
-                setSemesters(semesters.map(sem => {
-                    if (sem.id === semId) {
-                        return { 
-                            ...sem, 
-                            courses: [...sem.courses, { ...newCourse, code: newCourse.code.toUpperCase(), id: Date.now() }] 
+        function calculateCgpa(courses) {
+            const totalAU = courses.reduce((sum, c) => sum + Number(c.au), 0);
+            const totalPoints = courses.reduce((sum, c) => sum + GRADE_POINTS[c.grade] * Number(c.au), 0);
+            return {
+                au: totalAU,
+                points: totalPoints,
+                cgpa: totalAU ? totalPoints / totalAU : 0,
+            };
+        }
+
+        function buildPoolOptions(courses, quota) {
+            const maxQuota = Math.max(0, Math.floor(Number(quota) || 0));
+            const dp = Array.from({ length: maxQuota + 1 }, () => null);
+            dp[0] = { au: 0, points: 0, ids: [] };
+
+            courses.forEach(course => {
+                const au = Math.floor(Number(course.au) || 0);
+                const points = GRADE_POINTS[course.grade] * au;
+                for (let used = maxQuota - au; used >= 0; used -= 1) {
+                    if (!dp[used]) continue;
+                    const nextAU = used + au;
+                    const nextPoints = dp[used].points + points;
+                    if (!dp[nextAU] || nextPoints < dp[nextAU].points) {
+                        dp[nextAU] = {
+                            au: nextAU,
+                            points: nextPoints,
+                            ids: [...dp[used].ids, course.id],
                         };
                     }
-                    return sem;
-                }));
-                setNewCourse({ ...newCourse, code: '' }); // 重置名称，保留选项
-            };
-
-            // 删除课程
-            const handleDeleteCourse = (semId, courseId) => {
-                setSemesters(semesters.map(sem => {
-                    if (sem.id === semId) {
-                        return { ...sem, courses: sem.courses.filter(c => c.id !== courseId) };
-                    }
-                    return sem;
-                }));
-            };
-
-            // 切换学期状态
-            const toggleSemester = (semId) => {
-                setSemesters(semesters.map(sem => 
-                    sem.id === semId ? { ...sem, isExcluded: !sem.isExcluded } : sem
-                ));
-            };
-
-            // 添加新学期
-            const addSemester = () => {
-                setSemesters([...semesters, { id: Date.now(), name: `Semester ${semesters.length + 1}`, isExcluded: false, courses: [] }]);
-            };
-
-            // 更新学期名字
-            const updateSemesterName = (semId, newName) => {
-                 setSemesters(semesters.map(sem => 
-                    sem.id === semId ? { ...sem, name: newName } : sem
-                ));
-            };
-
-            // 删除学期
-            const deleteSemester = (semId) => {
-                if(confirm("确定要删除整个学期及其所有课程吗？")) {
-                    setSemesters(semesters.filter(sem => sem.id !== semId));
                 }
+            });
+
+            return dp.filter(Boolean);
+        }
+
+        function optimizeFgo(data) {
+            const activeSemesters = data.semesters.filter(sem => !sem.isExcluded);
+            const activeCourses = activeSemesters.flatMap(sem => sem.courses.map(course => ({
+                ...course,
+                semesterId: sem.id,
+                semesterName: sem.name,
+            })));
+            const original = calculateCgpa(activeCourses);
+
+            const poolACourses = activeCourses.filter(c => COURSE_TYPES[c.type].pool === "A");
+            const poolBCourses = activeCourses.filter(c => COURSE_TYPES[c.type].pool === "B");
+            const poolAOptions = buildPoolOptions(poolACourses, data.poolAQuota);
+            const poolBOptions = buildPoolOptions(poolBCourses, data.poolBQuota);
+
+            let best = {
+                cgpa: original.cgpa,
+                au: 0,
+                points: 0,
+                ids: new Set(),
+                poolAUsed: 0,
+                poolBUsed: 0,
             };
 
-            return (
-                <div className="min-h-screen py-8 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto">
-                    {/* Header */}
-                    <div className="text-center mb-8 sm:mb-12">
-                        <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-2">
-                            <span className="text-transparent bg-clip-text bg-gradient-to-r from-red-600 to-rose-400">NTU FGO</span> Optimizer
-                        </h1>
-                        <p className="text-slate-500 text-sm sm:text-base">Maximize your CGPA dynamically with the Flexible Grading Option</p>
+            poolAOptions.forEach(optionA => {
+                poolBOptions.forEach(optionB => {
+                    const removedAU = optionA.au + optionB.au;
+                    if (removedAU >= original.au) return;
+                    const removedPoints = optionA.points + optionB.points;
+                    const nextCgpa = (original.points - removedPoints) / (original.au - removedAU);
+                    const isBetter = nextCgpa > best.cgpa + 0.00001;
+                    const isSameButLighter = Math.abs(nextCgpa - best.cgpa) <= 0.00001 && removedAU < best.au;
+                    if (isBetter || isSameButLighter) {
+                        best = {
+                            cgpa: nextCgpa,
+                            au: removedAU,
+                            points: removedPoints,
+                            ids: new Set([...optionA.ids, ...optionB.ids]),
+                            poolAUsed: optionA.au,
+                            poolBUsed: optionB.au,
+                        };
+                    }
+                });
+            });
+
+            const recommendations = activeCourses
+                .filter(course => best.ids.has(course.id))
+                .sort((a, b) => {
+                    const gradeDiff = GRADE_POINTS[a.grade] - GRADE_POINTS[b.grade];
+                    if (gradeDiff !== 0) return gradeDiff;
+                    return b.au - a.au;
+                });
+
+            const semesterStats = data.semesters.reduce((acc, sem) => {
+                const courses = sem.isExcluded ? [] : sem.courses;
+                const stats = calculateCgpa(courses);
+                acc[sem.id] = {
+                    ...stats,
+                    suggested: courses.filter(course => best.ids.has(course.id)).length,
+                };
+                return acc;
+            }, {});
+
+            return {
+                original,
+                maxCgpa: best.cgpa,
+                improvement: best.cgpa - original.cgpa,
+                poolAUsed: best.poolAUsed,
+                poolBUsed: best.poolBUsed,
+                optimizedIds: best.ids,
+                recommendations,
+                activeCourses,
+                semesterStats,
+            };
+        }
+
+        function App() {
+            const [data, setData] = useState(loadData);
+            const [drafts, setDrafts] = useState({});
+            const [editingId, setEditingId] = useState(null);
+            const [history, setHistory] = useState([]);
+            const fileInputRef = useRef(null);
+
+            const result = useMemo(() => optimizeFgo(data), [data]);
+            const courseCount = data.semesters.reduce((sum, sem) => sum + sem.courses.length, 0);
+
+            useEffect(() => {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+                if (window.lucide) window.lucide.createIcons();
+            }, [data, history, editingId, drafts]);
+
+            function updateData(updater, track = true) {
+                setData(prev => {
+                    const next = normalizeData(typeof updater === "function" ? updater(prev) : updater);
+                    if (track) {
+                        setHistory(items => [prev, ...items].slice(0, 20));
+                    }
+                    return next;
+                });
+            }
+
+            function getDraft(semId) {
+                return drafts[semId] || EMPTY_DRAFT;
+            }
+
+            function updateDraft(semId, patch) {
+                setDrafts(prev => ({ ...prev, [semId]: { ...getDraft(semId), ...patch } }));
+            }
+
+            function addCourse(semId) {
+                const draft = normalizeCourse(getDraft(semId));
+                if (!draft.code) return;
+                updateData(prev => ({
+                    ...prev,
+                    semesters: prev.semesters.map(sem => sem.id === semId
+                        ? { ...sem, courses: [...sem.courses, { ...draft, id: makeId() }] }
+                        : sem
+                    ),
+                }));
+                setDrafts(prev => ({ ...prev, [semId]: { ...getDraft(semId), code: "" } }));
+            }
+
+            function patchCourse(semId, courseId, patch) {
+                updateData(prev => ({
+                    ...prev,
+                    semesters: prev.semesters.map(sem => sem.id === semId
+                        ? { ...sem, courses: sem.courses.map(course => course.id === courseId ? normalizeCourse({ ...course, ...patch }) : course) }
+                        : sem
+                    ),
+                }));
+            }
+
+            function deleteCourse(semId, courseId) {
+                updateData(prev => ({
+                    ...prev,
+                    semesters: prev.semesters.map(sem => sem.id === semId
+                        ? { ...sem, courses: sem.courses.filter(course => course.id !== courseId) }
+                        : sem
+                    ),
+                }));
+            }
+
+            function addSemester() {
+                updateData(prev => ({
+                    ...prev,
+                    semesters: [
+                        ...prev.semesters,
+                        { id: makeId(), name: `Semester ${prev.semesters.length + 1}`, isExcluded: false, courses: [] },
+                    ],
+                }));
+            }
+
+            function deleteSemester(semId) {
+                const target = data.semesters.find(sem => sem.id === semId);
+                if (!target) return;
+                if (!confirm(`Delete "${target.name}" and all courses inside it?`)) return;
+                updateData(prev => ({ ...prev, semesters: prev.semesters.filter(sem => sem.id !== semId) }));
+            }
+
+            function undo() {
+                setHistory(prev => {
+                    if (!prev.length) return prev;
+                    const [latest, ...rest] = prev;
+                    setData(latest);
+                    return rest;
+                });
+            }
+
+            function resetAll() {
+                if (!confirm("Clear all semesters, courses, and quota settings?")) return;
+                updateData(defaultData());
+                setDrafts({});
+                setEditingId(null);
+            }
+
+            function loadSample() {
+                updateData(sampleData);
+                setDrafts({});
+                setEditingId(null);
+            }
+
+            function exportJson() {
+                const payload = JSON.stringify({
+                    exportedAt: new Date().toISOString(),
+                    ...data,
+                }, null, 2);
+                const blob = new Blob([payload], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = `ntu-fgo-plan-${new Date().toISOString().slice(0, 10)}.json`;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                URL.revokeObjectURL(url);
+            }
+
+            function importJson(event) {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                    try {
+                        const parsed = JSON.parse(reader.result);
+                        updateData(parsed);
+                        setDrafts({});
+                        setEditingId(null);
+                    } catch (error) {
+                        alert("Import failed: please choose a valid JSON file.");
+                    } finally {
+                        event.target.value = "";
+                    }
+                };
+                reader.readAsText(file);
+            }
+
+            function StatCard({ label, value, detail, tone = "default" }) {
+                const toneClass = tone === "accent"
+                    ? "bg-slate-900 text-white border-slate-900"
+                    : "bg-white text-slate-900 border-slate-200";
+                return (
+                    <section className={`rounded-lg border p-4 shadow-sm ${toneClass}`}>
+                        <div className={`text-xs font-semibold uppercase tracking-wide ${tone === "accent" ? "text-slate-300" : "text-slate-500"}`}>{label}</div>
+                        <div className="mt-2 text-3xl font-black">{value}</div>
+                        <div className={`mt-1 text-sm ${tone === "accent" ? "text-slate-300" : "text-slate-500"}`}>{detail}</div>
+                    </section>
+                );
+            }
+
+            function CourseForm({ semId }) {
+                const draft = getDraft(semId);
+                return (
+                    <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 md:grid-cols-12">
+                        <input
+                            className="field col-span-2 md:col-span-4"
+                            placeholder="Course code"
+                            aria-label="Course code"
+                            value={draft.code}
+                            onChange={event => updateDraft(semId, { code: event.target.value })}
+                            onKeyDown={event => {
+                                if (event.key === "Enter") addCourse(semId);
+                            }}
+                        />
+                        <select
+                            className="field col-span-1 md:col-span-2"
+                            aria-label="Course type"
+                            value={draft.type}
+                            onChange={event => updateDraft(semId, { type: event.target.value })}
+                        >
+                            {Object.keys(COURSE_TYPES).map(type => <option key={type} value={type}>{COURSE_TYPES[type].label}</option>)}
+                        </select>
+                        <input
+                            className="field col-span-1 md:col-span-2"
+                            type="number"
+                            min="1"
+                            max="12"
+                            aria-label="AU"
+                            value={draft.au}
+                            onChange={event => updateDraft(semId, { au: Number(event.target.value) || 1 })}
+                        />
+                        <select
+                            className="field col-span-1 md:col-span-2"
+                            aria-label="Grade"
+                            value={draft.grade}
+                            onChange={event => updateDraft(semId, { grade: event.target.value })}
+                        >
+                            {Object.keys(GRADE_POINTS).map(grade => <option key={grade} value={grade}>{grade}</option>)}
+                        </select>
+                        <button
+                            className="col-span-1 inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-slate-900 px-3 text-sm font-semibold text-white transition hover:bg-slate-700 md:col-span-2"
+                            onClick={() => addCourse(semId)}
+                            title="Add course"
+                        >
+                            <Icon name="plus" />
+                            Add
+                        </button>
                     </div>
+                );
+            }
 
-                    {/* Dashboard */}
-                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 mb-8 sm:mb-10">
-                        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6 flex flex-col justify-center items-center">
-                            <h3 className="text-slate-500 font-medium mb-2 text-sm sm:text-base">Original CGPA</h3>
-                            <div className="text-4xl sm:text-5xl font-black text-slate-800">{result.originalCGPA}</div>
-                        </div>
-                        
-                        <div className="bg-gradient-to-br from-red-500 to-rose-600 rounded-2xl shadow-lg shadow-red-200 p-6 flex flex-col justify-center items-center text-white transform transition-transform hover:scale-[1.02]">
-                            <h3 className="font-medium mb-2 opacity-90 text-sm sm:text-base">Maximized CGPA</h3>
-                            <div className="text-4xl sm:text-5xl font-black">{result.maxCGPA}</div>
-                            <div className="mt-2 text-xs sm:text-sm bg-white/20 px-3 py-1 rounded-full backdrop-blur-sm">After S/U Optimization</div>
-                        </div>
-
-                        <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 sm:p-6 flex flex-col justify-center space-y-5">
-                            <div className="flex flex-row items-center justify-between text-sm sm:text-base">
-                                <span className="font-semibold text-slate-700">Major/ICC/MPE</span>
-                                <div className="flex items-center space-x-2 bg-slate-50 p-1.5 rounded-lg border border-slate-200">
-                                    <span className="text-slate-500 font-medium ml-1">{result.suPoolA} /</span>
-                                    <input 
-                                        type="number" 
-                                        min="0"
-                                        className="w-12 sm:w-14 px-1 py-1 text-center font-bold text-slate-700 bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500 transition-colors"
-                                        value={poolAQuota} 
-                                        onChange={(e) => setPoolAQuota(Math.max(0, parseInt(e.target.value) || 0))} 
-                                    />
-                                    <span className="text-slate-500 text-xs sm:text-sm pr-1">AU</span>
+            function CourseRow({ sem, course, isOptimized }) {
+                const isEditing = editingId === course.id;
+                const typeMeta = COURSE_TYPES[course.type];
+                return (
+                    <div className={`rounded-lg border p-3 transition ${isOptimized ? "border-amber-200 bg-amber-50" : "border-slate-200 bg-white"}`}>
+                        {isEditing ? (
+                            <div className="grid grid-cols-2 gap-2 md:grid-cols-12">
+                                <input
+                                    className="field col-span-2 md:col-span-4"
+                                    value={course.code}
+                                    aria-label="Edit course code"
+                                    onChange={event => patchCourse(sem.id, course.id, { code: event.target.value })}
+                                />
+                                <select
+                                    className="field md:col-span-2"
+                                    value={course.type}
+                                    aria-label="Edit course type"
+                                    onChange={event => patchCourse(sem.id, course.id, { type: event.target.value })}
+                                >
+                                    {Object.keys(COURSE_TYPES).map(type => <option key={type} value={type}>{type}</option>)}
+                                </select>
+                                <input
+                                    className="field md:col-span-2"
+                                    type="number"
+                                    min="1"
+                                    max="12"
+                                    value={course.au}
+                                    aria-label="Edit AU"
+                                    onChange={event => patchCourse(sem.id, course.id, { au: Number(event.target.value) || 1 })}
+                                />
+                                <select
+                                    className="field md:col-span-2"
+                                    value={course.grade}
+                                    aria-label="Edit grade"
+                                    onChange={event => patchCourse(sem.id, course.id, { grade: event.target.value })}
+                                >
+                                    {Object.keys(GRADE_POINTS).map(grade => <option key={grade} value={grade}>{grade}</option>)}
+                                </select>
+                                <button
+                                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 md:col-span-2"
+                                    onClick={() => setEditingId(null)}
+                                    title="Finish editing"
+                                >
+                                    <Icon name="check" />
+                                    Done
+                                </button>
+                            </div>
+                        ) : (
+                            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="min-w-24 font-bold text-slate-900">{course.code}</span>
+                                    <span className={`rounded border px-2 py-1 text-xs font-semibold ${typeMeta.badge}`}>{typeMeta.label}</span>
+                                    <span className="rounded border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-600">{course.au} AU</span>
+                                    <span className="rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-600">{GRADE_POINTS[course.grade].toFixed(1)} pts</span>
                                 </div>
-                            </div>
-                            
-                            <div className="w-full bg-slate-100 rounded-full h-2 sm:h-2.5 overflow-hidden">
-                                <div className="bg-blue-500 h-2 sm:h-2.5 rounded-full transition-all duration-500" style={{ width: `${Math.min(100, (result.suPoolA / (poolAQuota||1)) * 100)}%` }}></div>
-                            </div>
-
-                            <div className="flex flex-row items-center justify-between text-sm sm:text-base pt-2 border-t border-slate-100">
-                                <span className="font-semibold text-slate-700">BDE Quota</span>
-                                <div className="flex items-center space-x-2 bg-slate-50 p-1.5 rounded-lg border border-slate-200">
-                                    <span className="text-slate-500 font-medium ml-1">{result.suPoolB} /</span>
-                                    <input 
-                                        type="number" 
-                                        min="0"
-                                        className="w-12 sm:w-14 px-1 py-1 text-center font-bold text-slate-700 bg-white border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500 transition-colors"
-                                        value={poolBQuota} 
-                                        onChange={(e) => setPoolBQuota(Math.max(0, parseInt(e.target.value) || 0))} 
-                                    />
-                                    <span className="text-slate-500 text-xs sm:text-sm pr-1">AU</span>
-                                </div>
-                            </div>
-
-                            <div className="w-full bg-slate-100 rounded-full h-2 sm:h-2.5 overflow-hidden">
-                                <div className="bg-emerald-500 h-2 sm:h-2.5 rounded-full transition-all duration-500" style={{ width: `${Math.min(100, (result.suPoolB / (poolBQuota||1)) * 100)}%` }}></div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Semesters List */}
-                    <div className="space-y-6 sm:space-y-8">
-                        {semesters.map((sem) => (
-                            <div key={sem.id} className={`bg-white rounded-2xl shadow-sm border ${sem.isExcluded ? 'border-slate-200 opacity-60' : 'border-slate-200'} overflow-hidden transition-all duration-300`}>
-                                {/* Semester Header */}
-                                <div className="bg-slate-50 px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 border-b border-slate-100">
-                                    <input 
-                                        value={sem.name}
-                                        onChange={(e) => updateSemesterName(sem.id, e.target.value)}
-                                        className="font-bold text-lg text-slate-800 bg-transparent border-none focus:outline-none focus:ring-2 focus:ring-red-100 rounded px-2 -ml-2"
-                                    />
-                                    <div className="flex items-center space-x-4">
-                                        <label className="flex items-center cursor-pointer">
-                                            <div className="relative">
-                                                <input type="checkbox" className="sr-only" checked={!sem.isExcluded} onChange={() => toggleSemester(sem.id)} />
-                                                <div className={`block w-10 h-6 rounded-full transition-colors ${!sem.isExcluded ? 'bg-red-500' : 'bg-slate-300'}`}></div>
-                                                <div className={`dot absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-transform ${!sem.isExcluded ? 'transform translate-x-4' : ''}`}></div>
-                                            </div>
-                                            <span className="ml-3 text-sm font-medium text-slate-600">{!sem.isExcluded ? 'Included' : 'Excluded'}</span>
-                                        </label>
-                                        <button onClick={() => deleteSemester(sem.id)} className="text-slate-400 hover:text-red-500 transition-colors" title="Delete Semester">
-                                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg>
+                                <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3 md:border-0 md:pt-0">
+                                    <div className="flex items-center gap-2">
+                                        <span className={`text-lg font-black ${isOptimized ? "text-amber-700 line-through decoration-2" : "text-slate-900"}`}>{course.grade}</span>
+                                        {isOptimized && (
+                                            <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">S/U pick</span>
+                                        )}
+                                    </div>
+                                    <div className="flex items-center gap-1">
+                                        <button
+                                            className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                                            onClick={() => setEditingId(course.id)}
+                                            title="Edit course"
+                                            aria-label={`Edit ${course.code}`}
+                                        >
+                                            <Icon name="pencil" />
+                                        </button>
+                                        <button
+                                            className="rounded-lg p-2 text-slate-500 transition hover:bg-red-50 hover:text-red-600"
+                                            onClick={() => deleteCourse(sem.id, course.id)}
+                                            title="Delete course"
+                                            aria-label={`Delete ${course.code}`}
+                                        >
+                                            <Icon name="trash-2" />
                                         </button>
                                     </div>
                                 </div>
+                            </div>
+                        )}
+                    </div>
+                );
+            }
 
-                                {/* Semester Content */}
-                                <div className="p-4 sm:p-6">
-                                    {/* Input Form (Responsive Grid) */}
-                                    {!sem.isExcluded && (
-                                        <div className="grid grid-cols-2 md:grid-cols-12 gap-3 mb-6 bg-slate-50/50 p-3 sm:p-4 rounded-xl border border-slate-100">
-                                            <input 
-                                                className="col-span-2 md:col-span-3 px-3 sm:px-4 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-transparent"
-                                                placeholder="Code (e.g. SC1003)"
-                                                value={newCourse.code}
-                                                onChange={e => setNewCourse({...newCourse, code: e.target.value})}
-                                            />
-                                            <select 
-                                                className="col-span-2 md:col-span-3 px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-red-500"
-                                                value={newCourse.type}
-                                                onChange={e => setNewCourse({...newCourse, type: e.target.value})}
-                                            >
-                                                <option value="Major">Major</option>
-                                                <option value="ICC">ICC</option>
-                                                <option value="MPE">MPE</option>
-                                                <option value="BDE">BDE</option>
-                                            </select>
-                                            <select 
-                                                className="col-span-1 md:col-span-2 px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-red-500"
-                                                value={newCourse.au}
-                                                onChange={e => setNewCourse({...newCourse, au: parseInt(e.target.value)})}
-                                            >
-                                                {[1, 2, 3, 4, 5, 6].map(num => <option key={num} value={num}>{num} AU</option>)}
-                                            </select>
-                                            <select 
-                                                className="col-span-1 md:col-span-2 px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-red-500"
-                                                value={newCourse.grade}
-                                                onChange={e => setNewCourse({...newCourse, grade: e.target.value})}
-                                            >
-                                                {Object.keys(GRADE_POINTS).map(g => <option key={g} value={g}>{g}</option>)}
-                                            </select>
-                                            <button 
-                                                onClick={() => handleAddCourse(sem.id)}
-                                                className="col-span-2 md:col-span-2 bg-slate-800 hover:bg-slate-700 text-white font-medium rounded-lg text-sm py-2 px-4 transition-colors flex justify-center items-center"
-                                            >
-                                                Add
-                                            </button>
-                                        </div>
-                                    )}
+            function SemesterCard({ sem }) {
+                const stats = result.semesterStats[sem.id] || { au: 0, cgpa: 0, suggested: 0 };
+                return (
+                    <section className={`overflow-hidden rounded-lg border bg-white shadow-sm ${sem.isExcluded ? "border-slate-200 opacity-70" : "border-slate-200"}`}>
+                        <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50 p-4 md:flex-row md:items-center md:justify-between">
+                            <div className="flex min-w-0 flex-1 items-center gap-3">
+                                <button
+                                    className={`rounded-lg p-2 transition ${sem.isExcluded ? "bg-slate-200 text-slate-500" : "bg-red-100 text-red-700"}`}
+                                    onClick={() => updateData(prev => ({
+                                        ...prev,
+                                        semesters: prev.semesters.map(item => item.id === sem.id ? { ...item, isExcluded: !item.isExcluded } : item),
+                                    }))}
+                                    title={sem.isExcluded ? "Include in calculation" : "Exclude semester"}
+                                    aria-label={sem.isExcluded ? "Include in calculation" : "Exclude semester"}
+                                >
+                                    <Icon name={sem.isExcluded ? "eye-off" : "eye"} />
+                                </button>
+                                <input
+                                    className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-lg font-bold text-slate-900 outline-none transition focus:border-red-300 focus:bg-white focus:ring-2 focus:ring-red-100"
+                                    value={sem.name}
+                                    aria-label="Semester name"
+                                    onChange={event => updateData(prev => ({
+                                        ...prev,
+                                        semesters: prev.semesters.map(item => item.id === sem.id ? { ...item, name: event.target.value } : item),
+                                    }))}
+                                />
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600">
+                                <span className="rounded border border-slate-200 bg-white px-2 py-1">{stats.au} AU</span>
+                                <span className="rounded border border-slate-200 bg-white px-2 py-1">CGPA {formatCgpa(stats.cgpa)}</span>
+                                <span className="rounded border border-slate-200 bg-white px-2 py-1">{stats.suggested} S/U</span>
+                                <button
+                                    className="rounded-lg p-2 text-slate-500 transition hover:bg-red-50 hover:text-red-600"
+                                    onClick={() => deleteSemester(sem.id)}
+                                    title="Delete semester"
+                                    aria-label={`Delete ${sem.name}`}
+                                >
+                                    <Icon name="trash-2" />
+                                </button>
+                            </div>
+                        </div>
+                        <div className="space-y-3 p-4">
+                            {!sem.isExcluded && <CourseForm semId={sem.id} />}
+                            {sem.courses.length ? (
+                                sem.courses.map(course => (
+                                    <CourseRow key={course.id} sem={sem} course={course} isOptimized={!sem.isExcluded && result.optimizedIds.has(course.id)} />
+                                ))
+                            ) : (
+                                <div className="rounded-lg border border-dashed border-slate-300 py-8 text-center text-sm font-medium text-slate-400">
+                                    No courses yet
+                                </div>
+                            )}
+                        </div>
+                    </section>
+                );
+            }
 
-                                    {/* Course List */}
-                                    <div className="space-y-3">
-                                        {sem.courses.length === 0 ? (
-                                            <div className="text-center py-6 sm:py-8 text-slate-400 text-sm">No courses added in this semester yet.</div>
-                                        ) : (
-                                            sem.courses.map(course => {
-                                                const isOptimized = !sem.isExcluded && result.optimizedCoursesMap[course.id];
-                                                return (
-                                                    <div key={course.id} className={`flex flex-col sm:flex-row justify-between sm:items-center p-3 sm:p-4 rounded-xl border transition-all ${isOptimized ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-100 shadow-sm'} gap-3 sm:gap-0`}>
-                                                        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                                                            <span className="font-bold text-slate-700 w-20 sm:w-24">{course.code}</span>
-                                                            <span className="px-2 py-1 bg-slate-100 text-slate-600 text-xs rounded-md font-medium">{course.type}</span>
-                                                            <span className="px-2 py-1 bg-slate-100 text-slate-600 text-xs rounded-md font-medium">{course.au} AU</span>
-                                                        </div>
-                                                        <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 w-full sm:w-auto mt-1 sm:mt-0 pt-2 sm:pt-0 border-t sm:border-0 border-slate-100">
-                                                            <div className="flex items-center gap-2">
-                                                                <span className={`font-bold ${isOptimized ? 'text-amber-600 line-through opacity-60' : 'text-slate-800'}`}>
-                                                                    {course.grade}
-                                                                </span>
-                                                                {isOptimized && (
-                                                                    <span className="bg-amber-100 text-amber-700 text-xs px-2 py-1 rounded-full font-bold animate-pulse">S/U</span>
-                                                                )}
-                                                            </div>
-                                                            <button onClick={() => handleDeleteCourse(sem.id, course.id)} className="text-slate-300 hover:text-red-500 p-1 transition-colors">
-                                                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })
-                                        )}
+            return (
+                <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+                    <header className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+                        <div>
+                            <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-red-100 bg-white px-3 py-1 text-xs font-bold uppercase text-red-700 shadow-sm">
+                                <Icon name="graduation-cap" />
+                                NTU FGO Optimizer
+                            </div>
+                            <h1 className="text-3xl font-black tracking-normal text-slate-950 sm:text-4xl">Flexible Grading Option Planner</h1>
+                            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Save course data locally, calculate the best S/U combination automatically, and keep plans portable with import and export.</p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            <button className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50" onClick={undo} disabled={!history.length} title="Undo">
+                                <Icon name="undo-2" />
+                                Undo
+                            </button>
+                            <button className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50" onClick={loadSample} title="Load sample data">
+                                <Icon name="sparkles" />
+                                Sample
+                            </button>
+                            <button className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50" onClick={() => fileInputRef.current?.click()} title="Import JSON">
+                                <Icon name="upload" />
+                                Import
+                            </button>
+                            <button className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50" onClick={exportJson} title="Export JSON">
+                                <Icon name="download" />
+                                Export
+                            </button>
+                            <button className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-red-600 px-3 text-sm font-semibold text-white transition hover:bg-red-700" onClick={resetAll} title="Reset">
+                                <Icon name="rotate-ccw" />
+                                Reset
+                            </button>
+                            <input ref={fileInputRef} className="hidden" type="file" accept="application/json,.json" onChange={importJson} />
+                        </div>
+                    </header>
+
+                    <section className="mb-6 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                        <StatCard label="Original CGPA" value={formatCgpa(result.original.cgpa)} detail={`${result.original.au} active AU`} />
+                        <StatCard label="Optimized CGPA" value={formatCgpa(result.maxCgpa)} detail={`Gain ${formatCgpa(Math.max(0, result.improvement))}`} tone="accent" />
+                        <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+                            <div className="flex items-center justify-between">
+                                <div>
+                                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Pool A</div>
+                                    <div className="mt-2 text-2xl font-black text-slate-900">{result.poolAUsed} / {data.poolAQuota} AU</div>
+                                </div>
+                                <Icon name="book-open-check" className="text-red-500" />
+                            </div>
+                            <input
+                                className="field mt-3 w-full"
+                                type="number"
+                                min="0"
+                                value={data.poolAQuota}
+                                aria-label="Pool A quota"
+                                onChange={event => updateData(prev => ({ ...prev, poolAQuota: Math.max(0, Number(event.target.value) || 0) }))}
+                            />
+                            <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100">
+                                <div className="h-full rounded-full bg-red-500 transition-all" style={{ width: `${Math.min(100, data.poolAQuota ? result.poolAUsed / data.poolAQuota * 100 : 0)}%` }}></div>
+                            </div>
+                        </section>
+                        <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+                            <div className="flex items-center justify-between">
+                                <div>
+                                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Pool B</div>
+                                    <div className="mt-2 text-2xl font-black text-slate-900">{result.poolBUsed} / {data.poolBQuota} AU</div>
+                                </div>
+                                <Icon name="layers-3" className="text-teal-500" />
+                            </div>
+                            <input
+                                className="field mt-3 w-full"
+                                type="number"
+                                min="0"
+                                value={data.poolBQuota}
+                                aria-label="Pool B quota"
+                                onChange={event => updateData(prev => ({ ...prev, poolBQuota: Math.max(0, Number(event.target.value) || 0) }))}
+                            />
+                            <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100">
+                                <div className="h-full rounded-full bg-teal-500 transition-all" style={{ width: `${Math.min(100, data.poolBQuota ? result.poolBUsed / data.poolBQuota * 100 : 0)}%` }}></div>
+                            </div>
+                        </section>
+                    </section>
+
+                    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+                        <div className="space-y-4">
+                            {data.semesters.map(sem => <SemesterCard key={sem.id} sem={sem} />)}
+                            <button
+                                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border-2 border-dashed border-slate-300 bg-white/70 text-sm font-bold text-slate-600 transition hover:border-red-300 hover:text-red-700"
+                                onClick={addSemester}
+                                title="Add semester"
+                            >
+                                <Icon name="plus-circle" />
+                                Add Semester
+                            </button>
+                        </div>
+
+                        <aside className="space-y-4">
+                            <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+                                <div className="mb-3 flex items-center justify-between">
+                                    <h2 className="text-base font-black text-slate-900">S/U Recommendations</h2>
+                                    <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">{result.recommendations.length} courses</span>
+                                </div>
+                                {result.recommendations.length ? (
+                                    <div className="space-y-2">
+                                        {result.recommendations.map(course => (
+                                            <div key={course.id} className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <div className="font-bold text-slate-900">{course.code}</div>
+                                                    <div className="text-sm font-black text-amber-700">{course.grade}</div>
+                                                </div>
+                                                <div className="mt-1 flex flex-wrap gap-2 text-xs font-semibold text-slate-600">
+                                                    <span>{course.semesterName}</span>
+                                                    <span>{course.type}</span>
+                                                    <span>{course.au} AU</span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                ) : (
+                                    <div className="rounded-lg border border-dashed border-slate-300 p-5 text-center text-sm font-medium text-slate-400">
+                                        No better S/U combination right now
+                                    </div>
+                                )}
+                            </section>
+
+                            <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+                                <h2 className="text-base font-black text-slate-900">Academic Overview</h2>
+                                <div className="mt-3 divide-y divide-slate-100 text-sm">
+                                    <div className="flex justify-between py-2">
+                                        <span className="text-slate-500">Semesters</span>
+                                        <span className="font-bold text-slate-900">{data.semesters.length}</span>
+                                    </div>
+                                    <div className="flex justify-between py-2">
+                                        <span className="text-slate-500">Courses</span>
+                                        <span className="font-bold text-slate-900">{courseCount}</span>
+                                    </div>
+                                    <div className="flex justify-between py-2">
+                                        <span className="text-slate-500">Active courses</span>
+                                        <span className="font-bold text-slate-900">{result.activeCourses.length}</span>
+                                    </div>
+                                    <div className="flex justify-between py-2">
+                                        <span className="text-slate-500">Remaining Pool A</span>
+                                        <span className="font-bold text-slate-900">{Math.max(0, data.poolAQuota - result.poolAUsed)} AU</span>
+                                    </div>
+                                    <div className="flex justify-between py-2">
+                                        <span className="text-slate-500">Remaining Pool B</span>
+                                        <span className="font-bold text-slate-900">{Math.max(0, data.poolBQuota - result.poolBUsed)} AU</span>
                                     </div>
                                 </div>
-                            </div>
-                        ))}
-                    </div>
+                            </section>
 
-                    <button 
-                        onClick={addSemester}
-                        className="mt-6 sm:mt-8 w-full border-2 border-dashed border-slate-300 text-slate-500 hover:border-slate-400 hover:text-slate-700 bg-transparent py-3 sm:py-4 rounded-2xl font-medium flex items-center justify-center transition-colors text-sm sm:text-base"
-                    >
-                        <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
-                        Add New Semester
-                    </button>
-                    
-                    <div className="mt-8 sm:mt-12 text-center text-slate-400 text-xs sm:text-sm">
-                        Data is saved automatically in your browser. No server connection required.
+                            <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+                                <h2 className="text-base font-black text-slate-900">Calculation Notes</h2>
+                                <p className="mt-2 text-sm leading-6 text-slate-600">
+                                    The tool searches valid course combinations within Pool A and Pool B, then picks the option with the highest final CGPA. Excluded semesters do not count toward CGPA or recommendations.
+                                </p>
+                            </section>
+                        </aside>
                     </div>
-                </div>
+                </main>
             );
         }
 
-        const root = ReactDOM.createRoot(document.getElementById('root'));
+        const root = ReactDOM.createRoot(document.getElementById("root"));
         root.render(<App />);
     </script>
 </body>
